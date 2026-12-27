@@ -35,6 +35,8 @@ AI-assisted dataset discovery with exactly three public catalogue providers: **H
 4. Open http://localhost:5173. API docs: http://127.0.0.1:8000/docs.
 
 ## Tests and production build
+The GitHub Actions workflow checks the backend test suite and frontend production build on pushes and pull requests.
+
 ```powershell
 cd backend
 pytest -q
