@@ -22,11 +22,14 @@ async def test_openml_normalizes_metadata(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_uci_normalizes_metadata(monkeypatch):
-    async def fake(*args, **kwargs):
-        return {"data":[{"ID":53,"Name":"Iris","num_instances":150,"num_features":4,"license":"CC BY 4.0"}]}
+    async def fake(url, params=None, **kwargs):
+        if url.endswith("/list"):
+            return {"status":200,"data":[{"id":53,"name":"Iris"}]}
+        return {"status":200,"data":{"uci_id":53,"name":"Iris","num_instances":150,"num_features":4,"license":"CC BY 4.0","variables":[{"name":"sepal_length","role":"Feature"},{"name":"species","role":"Target"}]}}
     monkeypatch.setattr(uci,"get_json",fake)
     rows=await uci.search("iris",10)
     assert rows[0].name=="Iris" and rows[0].features_count==4
+    assert rows[0].target=="species" and rows[0].features==["sepal_length"]
 
 @pytest.mark.asyncio
 async def test_empty_provider_responses(monkeypatch):
