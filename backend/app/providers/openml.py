@@ -26,10 +26,10 @@ async def search(query: str, limit: int = 30) -> list[DatasetRecord]:
     root = data.get("data", {}) if isinstance(data, dict) else {}
     rows = root.get("dataset", []) or []
     if isinstance(rows, dict): rows = [rows]
-    async def normalize(row):
+    async def normalize(row, index):
         did = row.get("did")
         if did is None: return None
-        desc, quality = await _detail(did)
+        desc, quality = await _detail(did) if index < 10 else ({}, {})
         def val(*keys):
             for key in keys:
                 if row.get(key) not in (None, ""): return row.get(key)
@@ -56,7 +56,7 @@ async def search(query: str, limit: int = 30) -> list[DatasetRecord]:
                 "qualities": quality,
             }
         )
-    results = await asyncio.gather(*(normalize(row) for row in rows[:limit]))
+    results = await asyncio.gather(*(normalize(row, index) for index, row in enumerate(rows[:limit])))
     return [x for x in results if x is not None]
 
 def _int(value):
