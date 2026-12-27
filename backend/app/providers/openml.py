@@ -1,8 +1,23 @@
+import asyncio
 from urllib.parse import quote
 from app.providers.base import get_json
 from app.models.schemas import DatasetRecord
 
 BASE = "https://www.openml.org/api/v1/json/data/list"
+DETAIL_BASE = "https://www.openml.org/api/v1/json"
+
+async def _detail(did: int):
+    async def safe(url):
+        try: return await get_json(url)
+        except Exception: return {}
+    description, qualities = await asyncio.gather(
+        safe(f"{DETAIL_BASE}/data/{did}"),
+        safe(f"{DETAIL_BASE}/data/qualities/{did}"),
+    )
+    desc = description.get("data_set_description") or description.get("data") or {}
+    quality_rows = (qualities.get("data_qualities") or {}).get("quality") or []
+    quality = {x.get("name"): x.get("value") for x in quality_rows if x.get("name")}
+    return desc, quality
 
 async def search(query: str, limit: int = 30) -> list[DatasetRecord]:
     # OpenML's documented data/list route supports data_name and limit path filters.
@@ -11,20 +26,39 @@ async def search(query: str, limit: int = 30) -> list[DatasetRecord]:
     root = data.get("data", {}) if isinstance(data, dict) else {}
     rows = root.get("dataset", []) or []
     if isinstance(rows, dict): rows = [rows]
-    records = []
-    for row in rows:
+    async def normalize(row):
         did = row.get("did")
-        if did is None: continue
-        records.append(DatasetRecord(
-            id=f"openml:{did}", provider="OpenML", name=str(row.get("name") or f"Dataset {did}"),
-            description=row.get("description"), url=f"https://www.openml.org/d/{did}",
-            instances=_int(row.get("NumberOfInstances")), features_count=_int(row.get("NumberOfFeatures")),
-            target=row.get("default_target_attribute"),
-            task="classification" if row.get("NumberOfClasses") not in (None, "0", 0) else None,
-            metadata={k: row.get(k) for k in ["format", "status", "visibility", "version", "NumberOfClasses", "NumberOfMissingValues"] if row.get(k) is not None}
-        ))
-    return records
+        if did is None: return None
+        desc, quality = await _detail(did)
+        def val(*keys):
+            for key in keys:
+                if row.get(key) not in (None, ""): return row.get(key)
+                if desc.get(key) not in (None, ""): return desc.get(key)
+                if quality.get(key) not in (None, ""): return quality.get(key)
+            return None
+        instances = _int(val("NumberOfInstances"))
+        feature_count = _int(val("NumberOfFeatures"))
+        target = val("default_target_attribute")
+        classes = _int(val("NumberOfClasses"))
+        task = "classification" if classes and classes > 0 else None
+        return DatasetRecord(
+            id=f"openml:{did}", provider="OpenML", name=str(row.get("name") or desc.get("name") or f"Dataset {did}"),
+            description=desc.get("description") or row.get("description"),
+            url=f"https://www.openml.org/d/{did}",
+            instances=instances, features_count=feature_count, target=target, task=task,
+            missing_values=val("NumberOfMissingValues"),
+            metadata={
+                "format": val("format"), "status": val("status"), "version": val("version"),
+                "number_of_classes": classes,
+                "number_of_numeric_features": _int(quality.get("NumberOfNumericFeatures")),
+                "number_of_symbolic_features": _int(quality.get("NumberOfSymbolicFeatures")),
+                "number_of_instances_with_missing_values": _int(quality.get("NumberOfInstancesWithMissingValues")),
+                "qualities": quality,
+            }
+        )
+    results = await asyncio.gather(*(normalize(row) for row in rows[:limit]))
+    return [x for x in results if x is not None]
 
 def _int(value):
-    try: return int(value) if value not in (None, "") else None
+    try: return int(float(value)) if value not in (None, "") else None
     except (TypeError, ValueError): return None
