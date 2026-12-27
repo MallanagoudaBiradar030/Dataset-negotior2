@@ -5,7 +5,8 @@ AI-assisted dataset discovery with exactly three public catalogue providers: **H
 ## Features
 - Natural-language project description and lightweight task/domain understanding.
 - Independent provider requests with per-provider status, retries and timeouts.
-- Normalized metadata, duplicate removal and transparent weighted compatibility scores.
+- Provider metadata enrichment from Hugging Face Dataset Viewer, OpenML descriptions/qualities/features and UCI variable definitions.
+- Normalized metadata, duplicate merging, comparison tables and transparent weighted compatibility scores.
 - React + TypeScript + Vite dark dashboard.
 - FastAPI endpoints for task understanding, search, recommendations, comparison and detail.
 - Automated backend tests.
@@ -44,6 +45,15 @@ cd ..\frontend
 npm run build
 ```
 
+Live provider checks are separate from the default mocked unit tests and make real requests:
+
+```powershell
+cd backend
+$env:RUN_LIVE_PROVIDER_TESTS = "1"
+pytest -q tests\integration
+Remove-Item Env:RUN_LIVE_PROVIDER_TESTS
+```
+
 ## API
 - `GET /api/health`
 - `POST /api/task/understand`
@@ -58,7 +68,7 @@ Example search body:
 ```
 
 ## Provider limitations
-Provider catalogues expose different metadata and query semantics. The application preserves missing fields as null/“Not provided”; it does not synthesize dataset attributes. Hugging Face's public search API primarily returns repository/card metadata. OpenML list metadata can omit descriptions or target attributes. UCI catalogue API fields and availability may vary; provider errors are shown independently rather than hidden. Network/API availability must be verified in the user's runtime.
+Provider catalogues expose different metadata and query semantics. The application preserves missing fields as null/“Not provided”; it does not synthesize dataset attributes. Hugging Face Viewer endpoints may not have processed every dataset/configuration, in which case available card metadata is retained. OpenML can reject phrase searches, so relevant single-term fallbacks are attempted; its description, quality and feature endpoints may independently be unavailable. UCI search is catalogue-name oriented, and detailed metadata enrichment is capped per query to avoid excessive calls. Network/API availability and upstream metadata must be verified in the user's runtime.
 
 The relevance layer is a transparent lexical/domain heuristic, not a hosted embedding model. Scores are comparative ranking aids, not a guarantee that a dataset is scientifically suitable. Always inspect the original dataset and its license before use.
 

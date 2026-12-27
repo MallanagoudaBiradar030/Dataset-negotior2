@@ -1,3 +1,4 @@
+import os
 from fastapi import APIRouter, HTTPException
 from app.models.schemas import SearchRequest, SearchResponse, TaskAnalysis, CompareRequest
 from app.services.task_understanding import understand
@@ -28,3 +29,22 @@ async def dataset_detail(dataset_id: str):
     item=CACHE.get(dataset_id)
     if not item: raise HTTPException(404,"Dataset not found in the latest search. Search again first.")
     return item
+
+async def debug_dataset_metadata(dataset_id: str):
+    if os.getenv("APP_ENV","production").lower() != "development":
+        raise HTTPException(404,"Not found")
+    item=CACHE.get(dataset_id)
+    if not item: raise HTTPException(404,"Dataset not found in the latest search. Search again first.")
+    return {
+        "dataset_id":dataset_id,
+        "raw_metadata":item.metadata,
+        "normalized":item.model_dump(mode="json"),
+    }
+
+if os.getenv("APP_ENV","production").lower() == "development":
+    router.add_api_route(
+        "/debug/datasets/{dataset_id:path}",
+        debug_dataset_metadata,
+        methods=["GET"],
+        include_in_schema=False,
+    )
