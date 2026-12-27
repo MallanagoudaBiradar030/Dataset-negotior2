@@ -1,29 +1,45 @@
+import asyncio
 from app.providers.base import get_json
 from app.models.schemas import DatasetRecord
 
-# UCI's public catalogue API (no API key required).
-BASE = "https://archive.ics.uci.edu/api/datasets"
+LIST_URL = "https://archive.ics.uci.edu/api/datasets/list"
+DETAIL_URL = "https://archive.ics.uci.edu/api/dataset"
 
 async def search(query: str, limit: int = 30) -> list[DatasetRecord]:
-    data = await get_json(BASE, {"search": query, "per_page": limit})
-    rows = data.get("data", []) if isinstance(data, dict) else []
+    # UCI's supported catalogue list endpoint searches names; detail endpoint
+    # provides the authoritative metadata and variable definitions.
+    listing = await get_json(LIST_URL, {"search": query, "filter": "python"})
+    rows = listing.get("data", []) if isinstance(listing, dict) and listing.get("status", 200) == 200 else []
     if isinstance(rows, dict): rows = [rows]
-    records = []
-    for row in rows:
-        did = row.get("ID") or row.get("id")
-        name = row.get("Name") or row.get("name")
-        if did is None or not name: continue
-        records.append(DatasetRecord(
-            id=f"uci:{did}", provider="UCI", name=str(name),
-            description=row.get("Abstract") or row.get("Description") or row.get("description"),
-            url=f"https://archive.ics.uci.edu/dataset/{did}",
-            instances=_int(row.get(" num_instances") or row.get("NumInstances") or row.get("num_instances")),
-            features_count=_int(row.get("num_features") or row.get("NumFeatures")),
-            license=row.get("license") or row.get("License"),
-            task=", ".join(row.get("tasks", [])) if isinstance(row.get("tasks"), list) else row.get("tasks"),
-            metadata={k: v for k, v in row.items() if k in ["year_of_dataset_creation", "num_instances", "num_features", "has_missing_values", "area"]}
-        ))
-    return records
+    rows = [row for row in rows if row.get("id") is not None][:limit]
+
+    async def detail(row):
+        did = row.get("id")
+        try:
+            payload = await get_json(DETAIL_URL, {"id": did})
+            meta = payload.get("data", {}) if isinstance(payload, dict) else {}
+            if not meta or payload.get("status", 200) != 200: meta = row
+        except Exception:
+            # Keep catalogue result if the optional detail request fails.
+            meta = row
+        variables = meta.get("variables") or []
+        if isinstance(variables, dict): variables = [variables]
+        feature_names = [v.get("name") for v in variables if isinstance(v, dict) and v.get("role") == "Feature" and v.get("name")]
+        targets = [v.get("name") for v in variables if isinstance(v, dict) and v.get("role") == "Target" and v.get("name")]
+        target = meta.get("target_col") or (", ".join(targets) if targets else None)
+        repo_url = meta.get("repository_url") or f"https://archive.ics.uci.edu/dataset/{did}"
+        task = meta.get("task")
+        if isinstance(task, list): task = ", ".join(str(x) for x in task)
+        return DatasetRecord(
+            id=f"uci:{did}", provider="UCI", name=str(meta.get("name") or row.get("name") or f"Dataset {did}"),
+            description=meta.get("abstract") or meta.get("description") or row.get("description"),
+            url=repo_url, instances=_int(meta.get("num_instances")), features_count=_int(meta.get("num_features")),
+            features=feature_names, target=target, task=task,
+            missing_values=str(meta.get("has_missing_values")) if meta.get("has_missing_values") is not None else None,
+            license=meta.get("license"),
+            metadata={k: meta.get(k) for k in ["area", "characteristics", "feature_types", "dataset_doi", "year_of_dataset_creation"] if meta.get(k) is not None}
+        )
+    return await asyncio.gather(*(detail(row) for row in rows))
 
 def _int(value):
     try: return int(value) if value not in (None, "") else None
