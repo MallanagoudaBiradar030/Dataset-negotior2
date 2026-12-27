@@ -9,14 +9,22 @@ ALIASES = {
  "weather": ["weather", "meteorology", "temperature", "rainfall", "climate"],
  "movie": ["movie recommendation", "film recommendation", "ratings", "collaborative filtering"],
 }
-TASKS = [("recommendation", ["recommend", "rating", "collaborative filtering"]), ("forecasting", ["forecast", "future", "time series", "weather"]), ("regression", ["predict", "price", "score", "temperature", "regression"]), ("classification", ["classify", "classification", "diagnosis", "species", "diabetes", "iris"])]
 def understand(query: str) -> TaskAnalysis:
     q = query.lower()
     domain = next((k for k in ALIASES if k in q), "general")
     expanded = [query]
     for key, terms in ALIASES.items():
         if key in q: expanded.extend(terms)
-    task = next((name for name, words in TASKS if any(w in q for w in words)), "general")
+    if any(w in q for w in ["recommend", "rating", "collaborative filtering"]):
+        task = "recommendation"
+    elif any(w in q for w in ["forecast", "time series", "weather"]):
+        task = "forecasting"
+    elif any(w in q for w in ["classify", "classification", "diagnosis", "species", "diabetes", "iris"]):
+        task = "classification"
+    elif any(w in q for w in ["predict", "price", "score", "temperature", "regression"]):
+        task = "regression"
+    else:
+        task = "general"
     target = {"diabetes":"diabetes diagnosis","house price":"house price","iris":"species","student":"performance or score","weather":"weather variable","movie":"user-item rating"}.get(domain)
     words = re.findall(r"[a-z0-9]+", q)
     stop={"the","and","for","using","want","build","model","machine","learning","project","predict","prediction","to","a","an","of"}
