@@ -4,13 +4,22 @@ from app.providers.base import ProviderError
 
 @pytest.mark.asyncio
 async def test_huggingface_normalizes_metadata(monkeypatch):
-    async def fake(*args, **kwargs):
-        return [{"id":"sample/iris","tags":["license:mit","task_categories:tabular-classification"],"cardData":{"description":"Flower data","features":[{"name":"sepal_length"}]}}]
+    async def fake(url, params=None, **kwargs):
+        if url == huggingface.BASE:
+            return [{"id":"sample/iris","tags":["license:mit","task_categories:tabular-classification"],"cardData":{"description":"Flower data","features":[{"name":"sepal_length"}]}}]
+        if url.endswith("/size"):
+            return {"size":{"dataset":{"num_rows":150,"num_columns":5}}}
+        if url.endswith("/splits"):
+            return {"splits":[{"config":"default","split":"train"}]}
+        if url.endswith("/first-rows"):
+            return {"features":[{"name":"sepal_length"},{"name":"species"}]}
+        return {}
     monkeypatch.setattr(huggingface,"get_json",fake)
     rows=await huggingface.search("iris",10)
     assert rows[0].name=="sample/iris"
     assert rows[0].license=="mit"
-    assert rows[0].features==["sepal_length"]
+    assert rows[0].instances==150 and rows[0].features_count==5
+    assert rows[0].features==["sepal_length","species"]
 
 @pytest.mark.asyncio
 async def test_openml_normalizes_metadata(monkeypatch):
