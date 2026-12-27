@@ -47,13 +47,13 @@ async def _viewer_metadata(dataset_id: str):
 async def search(query: str, limit: int = 30) -> list[DatasetRecord]:
     data = await get_json(BASE, {"search": query, "limit": limit, "full": "true"})
     rows = data if isinstance(data, list) else []
-    async def normalize(row):
+    async def normalize(row, index):
         ident = row.get("id")
         if not ident:
             return None
         tags = row.get("tags") or []
         card = row.get("cardData") or {}
-        viewer = await _viewer_metadata(ident)
+        viewer = await _viewer_metadata(ident) if index < 8 else (None, None, [], None, {})
         instances, feature_count, feature_names, viewer_target, viewer_meta = viewer
         features = feature_names or [f.get("name") for f in (card.get("features") or []) if isinstance(f, dict) and f.get("name")]
         return DatasetRecord(
@@ -68,7 +68,7 @@ async def search(query: str, limit: int = 30) -> list[DatasetRecord]:
             task=", ".join(t.split(":",1)[1] for t in tags if t.startswith(("task_categories:", "task_ids:"))) or None,
             metadata={"tags": tags, "downloads": row.get("downloads"), "likes": row.get("likes"), **viewer_meta}
         )
-    normalized = await asyncio.gather(*(normalize(row) for row in rows[:limit]))
+    normalized = await asyncio.gather(*(normalize(row, index) for index, row in enumerate(rows[:limit])))
     return [item for item in normalized if item is not None]
 
 def _int(value):
